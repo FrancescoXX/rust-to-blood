@@ -1,0 +1,73 @@
+namespace collections_and_iterators
+
+/// Eager functional helpers on `Vec<T>` (Blood has no lazy Iterator trait yet),
+/// or zero-allocation `for` loops over slices `[i64]`.
+pub fn sum_even_squares_functional(nums: Vec<i64>) -> i64 {
+    let evens = nums.filter({ n => n % 2 == 0 })
+    let squares = evens.map({ n => n * n })
+    squares.fold(0i64, { acc, n => acc + n })
+}
+
+pub fn sum_even_squares_slice(nums: [i64]) -> i64 {
+    let total: i64 = 0
+    for n in nums {
+        if n % 2 == 0 {
+            total = total + n * n
+        }
+    }
+    total
+}
+
+/// `Map<K, V>` is in the prelude and preserves insertion order until `.remove()`.
+/// Use `get_view_str` to borrow without cloning.
+pub fn count_tags(tags: [str]) -> Map<str, u64> {
+    let counts = Map.new<str, u64>()
+    for tag in tags {
+        let prev = counts.get_view_str(tag) ?? 0u64
+        counts.insert(tag.clone(), prev + 1)
+    }
+    counts
+}
+
+pub fn top_scores(move scores: Vec<u64>, n: u64) -> Vec<u64> {
+    scores.sort_by({ a, b => std.Ord.cmp(b, a) })
+    if scores.len() > n {
+        scores.truncate(n)
+    }
+    scores
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let nums: Vec<i64> = [1, 2, 3, 4, 5, 6]
+    let total = sum_even_squares_slice(nums)
+    std.sys.Stdio.write_out("sum_even_squares = $total\n")?
+}
+
+test "functional transforms and slice loop agree" {
+    let nums: Vec<i64> = [1, 2, 3, 4, 5, 6]
+    assert sum_even_squares_functional(nums) == 56
+    assert sum_even_squares_slice(nums) == 56
+}
+
+test "map counting and view lookup" {
+    let tags: Vec<str> = ["rust", "blood", "rust", "effects", "blood", "rust"]
+    let counts = count_tags(tags)
+    assert counts.len() == 3
+    assert counts.get_view_str("rust") == .Some(3u64)
+    assert counts.get_view_str("blood") == .Some(2u64)
+    assert counts.get_view_str("effects") == .Some(1u64)
+    // Insertion order is preserved in Blood's built-in Map:
+    let keys = counts.keys_view()
+    assert keys[0] == "rust"
+    assert keys[1] == "blood"
+    assert keys[2] == "effects"
+}
+
+test "sort_by descending and truncate" {
+    let scores: Vec<u64> = [15, 92, 40, 88, 7]
+    let top = top_scores(move scores, 3)
+    assert top.len() == 3
+    assert top[0] == 92
+    assert top[1] == 88
+    assert top[2] == 40
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "errors_and_fails"
+    version: "0.1.0"
+    entry: "errors_and_fails.main"
+}

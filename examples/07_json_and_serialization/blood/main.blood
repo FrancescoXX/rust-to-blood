@@ -1,0 +1,61 @@
+namespace json_and_serialization
+
+/// Built-in `@derive(std.Json)` — zero external dependencies!
+@derive(Eq, Show, std.Json)
+pub struct User {
+    pub id: u64,
+    pub name: str,
+    pub active: bool,
+    @std.Json(omit_empty)
+    pub bio: Option<str> = .None,
+    pub roles: Vec<str>,
+}
+
+pub fn round_trip(user: User) -> User fails { std.json.Bad } {
+    let encoded = std.json.encode<User>(user)
+    std.json.decode<User>(encoded)?
+}
+
+/// Zero-allocation field extraction using `std.json.Cursor` over raw bytes.
+pub fn read_id_fast(raw: str) -> u64 fails { std.json.Bad } {
+    let cur = std.json.Cursor.new(raw)
+    cur.field("id")?.as_u64()?
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
+    let u = User {
+        id: 7,
+        name: "Ada",
+        active: true,
+        bio: .Some("Compiler author"),
+        roles: ["admin", "dev"],
+    }
+    let compact = std.json.encode<User>(u)
+    let pretty = std.json.format_pretty(compact)?
+    std.sys.Stdio.write_out("$pretty\n")?
+}
+
+test "built-in Json derive round-trip and omit_empty" {
+    let u = User {
+        id: 42,
+        name: "Grace",
+        active: true,
+        bio: .None,
+        roles: ["engineer"],
+    }
+    let encoded = std.json.encode<User>(u)
+    assert !encoded.contains("bio")
+    let decoded = std.json.decode<User>(encoded)?
+    assert decoded == u
+    assert read_id_fast(encoded)? == 42
+}
+
+test "invalid json fails with typed std.json.Bad" {
+    let failed = try {
+        let _ = std.json.decode<User>(r#"{"id": "not_a_number"}"#)?
+        false
+    } catch {
+        std.json.Bad { .. } => true
+    }
+    assert failed
+}

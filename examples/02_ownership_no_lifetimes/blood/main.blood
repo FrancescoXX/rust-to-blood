@@ -1,0 +1,64 @@
+namespace ownership_no_lifetimes
+
+/// Returning a borrowed view from two parameters: no `'a` lifetime syntax needed.
+/// Blood's origin checker tracks that the returned `view str` borrows from `{ a, b }`.
+pub fn longest(a: str, b: str) -> view str {
+    if a.len() >= b.len() { a } else { b }
+}
+
+/// Structs can hold `view str` fields without lifetime generic parameters.
+pub struct Excerpt {
+    pub title: view str,
+    pub body: view str,
+}
+
+pub fn Excerpt.first_line(ex: Excerpt) -> view str {
+    let end = ex.body.find("\n") ?? ex.body.len()
+    ex.body[0..end]
+}
+
+/// Call sites explicitly repeat `mut` and `move` so ownership flow is visible locally.
+pub fn append_tag(mut buf: str, tag: str) {
+    buf.push(" [")
+    buf.push(tag)
+    buf.push("]")
+}
+
+pub fn consume_and_measure(move owned: str) -> u64 {
+    owned.len()
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let a: str = "systems"
+    let b: str = "blood-lang"
+    let best: view str = longest(a, b)
+    std.sys.Stdio.write_out("longest: $best\n")?
+}
+
+test "longest borrow without lifetime annotations" {
+    let a: str = "rust"
+    let b: str = "blood"
+    let best: view str = longest(a, b)
+    assert best == "blood"
+}
+
+test "excerpt struct holding view str fields" {
+    let doc: str = "first line\nsecond line"
+    let ex = Excerpt {
+        title: "Note",
+        body: doc,
+    }
+    let line: view str = ex.first_line()
+    assert line == "first line"
+    // Promote a view to an owned `str` explicitly when storing past the lender's scope:
+    let owned: str = line.to_owned()
+    assert owned == "first line"
+}
+
+test "explicit mut and move at call sites" {
+    let s: str = "hello"
+    append_tag(mut s, "verified")
+    assert s == "hello [verified]"
+    let n = consume_and_measure(move s)
+    assert n == 16
+}

@@ -1,0 +1,117 @@
+namespace sqlite_crud
+
+@derive(Eq, Show)
+pub struct DecodeError {}
+
+@derive(Eq, Show)
+pub struct Note {
+    pub id: i64,
+    pub title: str,
+    pub done: bool,
+}
+
+fn decode_row(rs: bsqlite.RowSet, row: u64) -> Note fails { DecodeError } {
+    let id = match rs.cell(row, 0) {
+        .Some(v) => v.as_i64() ?? fail DecodeError {},
+        .None => fail DecodeError {},
+    }
+    let title = match rs.cell(row, 1) {
+        .Some(v) => v.as_str() ?? fail DecodeError {},
+        .None => fail DecodeError {},
+    }
+    let done = match rs.cell(row, 2) {
+        .Some(v) => v.as_bool() ?? fail DecodeError {},
+        .None => fail DecodeError {},
+    }
+    Note { id, title, done }
+}
+
+pub fn init_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec(
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)",
+    )?
+}
+
+pub fn create_note(mut db: bsqlite.Database, title: str) -> Note
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, DecodeError }
+{
+    let rs = db.returning_params(
+        "INSERT INTO notes(title, done) VALUES(?, 0) RETURNING id, title, done",
+        [bsqlite.OwnedVal.text(title)],
+    )?
+    decode_row(rs, 0)?
+}
+
+pub fn list_notes(mut db: bsqlite.Database) -> Vec<Note>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, DecodeError }
+{
+    let rs = db.query("SELECT id, title, done FROM notes ORDER BY id")?
+    let out = Vec.new<Note>()
+    let i: u64 = 0
+    while i < rs.len() {
+        out.push(decode_row(rs, i)?)
+        i = i + 1
+    }
+    out
+}
+
+pub fn mark_done(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params("UPDATE notes SET done = 1 WHERE id = ?", [bsqlite.OwnedVal.Int(id)])?
+}
+
+pub fn delete_note(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params("DELETE FROM notes WHERE id = ?", [bsqlite.OwnedVal.Int(id)])?
+}
+
+pub fn main() fails { bsqlite.Error, DecodeError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        init_schema(mut db)?
+        let n = create_note(mut db, "Compare rusqlite and bsqlite")?
+        std.sys.Stdio.write_out("created note #${n.id}: ${n.title}\n")?
+    }
+}
+
+test "pure-Blood bsqlite CRUD lifecycle" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        init_schema(mut db)?
+
+        let n1 = create_note(mut db, "Write Rust example")?
+        let n2 = create_note(mut db, "Write Blood example")?
+        assert n1.id == 1
+        assert n2.id == 2
+
+        mark_done(mut db, n1.id)?
+        let notes = list_notes(mut db)?
+        assert notes.len() == 2
+        assert notes[0].done
+        assert !notes[1].done
+
+        delete_note(mut db, n2.id)?
+        let remaining = list_notes(mut db)?
+        assert remaining.len() == 1
+        assert remaining[0].title == "Write Rust example"
+    }
+}
+
+test "bsqlite transaction rollback" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        init_schema(mut db)?
+        let _ = create_note(mut db, "persisted")?
+
+        let _ = db.exec("BEGIN")?
+        let _ = create_note(mut db, "rolled back")?
+        let _ = db.exec("ROLLBACK")?
+
+        let notes = list_notes(mut db)?
+        assert notes.len() == 1
+        assert notes[0].title == "persisted"
+    }
+}

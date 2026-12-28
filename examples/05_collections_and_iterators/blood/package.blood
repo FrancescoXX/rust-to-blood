@@ -1,0 +1,5 @@
+Package {
+    name: "collections_and_iterators"
+    version: "0.1.0"
+    entry: "collections_and_iterators.main"
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "ownership_no_lifetimes"
+    version: "0.1.0"
+    entry: "ownership_no_lifetimes.main"
+}

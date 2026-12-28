@@ -1,0 +1,5 @@
+Package {
+    name: "effects_and_mocking"
+    version: "0.1.0"
+    entry: "effects_and_mocking.main"
+}

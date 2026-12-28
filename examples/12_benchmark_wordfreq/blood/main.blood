@@ -1,0 +1,101 @@
+namespace wordfreq
+
+@derive(Eq, Show)
+pub struct WordCount {
+    pub word: str,
+    pub count: u64,
+}
+
+@derive(Eq, Show)
+pub struct Summary {
+    pub total_words: u64,
+    pub unique_words: u64,
+    pub top: Vec<WordCount>,
+}
+
+fn is_word_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+}
+
+/// Counts ASCII word frequencies directly over a borrowed `str` using zero-copy slices
+/// and `Map.update_or_insert_str` (only allocates a key `str` on first sight of each unique word).
+pub fn count_words(text: str, top_n: u64) -> Summary {
+    let counts = Map.new<str, u64>()
+    counts.reserve(4096)
+    let total_words: u64 = 0
+    let n = text.len()
+    let i: u64 = 0
+
+    while i < n {
+        while i < n && !is_word_byte(text.byte(i)) {
+            i = i + 1
+        }
+        let start = i
+        while i < n && is_word_byte(text.byte(i)) {
+            i = i + 1
+        }
+        if i > start {
+            total_words = total_words + 1
+            let word: view str = text[start..i]
+            let _ = counts.update_or_insert_str(word, { => 1u64 }, { mut c => c = c + 1 })
+        }
+    }
+
+    let unique_words = counts.len()
+    let items = Vec.with_capacity<WordCount>(unique_words)
+    counts.for_each({ k, v =>
+        items.push(WordCount { word: k.clone(), count: v })
+    })
+
+    items.sort_unstable_by({ a, b =>
+        if a.count > b.count {
+            std.Ordering.Less
+        } else if a.count < b.count {
+            std.Ordering.Greater
+        } else {
+            std.bytes.cmp(a.word, b.word)
+        }
+    })
+    if items.len() > top_n {
+        items.truncate(top_n)
+    }
+
+    Summary { total_words, unique_words, top: items }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 1 {
+            std.sys.Stdio.eprintln("usage: wordfreq <file>")
+            return 2
+        }
+        let text = std.sys.Fs.read_text(args[0])?
+        let summary = count_words(text, 5)
+        let out = std.bytes.Bytes.with_capacity(256)
+        out.push_str("words=")
+        out.push_u64(summary.total_words)
+        out.push_str(" unique=")
+        out.push_u64(summary.unique_words)
+        for wc in summary.top {
+            out.push_str(" ")
+            out.push_str(wc.word)
+            out.push_str(":")
+            out.push_u64(wc.count)
+        }
+        out.push_str("\n")
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    }
+}
+
+test "wordfreq counts and tiebreak" {
+    let text = "blood rust blood systems rust blood fast zero_cost systems"
+    let s = count_words(text, 3)
+    assert s.total_words == 9
+    assert s.unique_words == 5
+    assert s.top.len() == 3
+    assert s.top[0] == WordCount { word: "blood", count: 3 }
+    assert s.top[1] == WordCount { word: "rust", count: 2 }
+    assert s.top[2] == WordCount { word: "systems", count: 2 }
+}

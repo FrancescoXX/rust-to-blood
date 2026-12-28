@@ -1,0 +1,5 @@
+Package {
+    name: "cli_and_files"
+    version: "0.1.0"
+    entry: "cli_and_files.main"
+}

@@ -1,0 +1,27 @@
+# Rust build artifacts
+target/
+**/target/
+
+# Blood build & cache artifacts
+.blood/
+**/.blood/
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Benchmark & temporary data
+/tmp_bench/
+*.bench.txt
+*.bin
+bench_data.txt
+examples/12_benchmark_wordfreq/blood/wordfreq
+examples/12_benchmark_wordfreq/rust/wordfreq
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

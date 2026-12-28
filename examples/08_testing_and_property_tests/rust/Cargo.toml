@@ -1,0 +1,7 @@
+[package]
+name = "testing_and_property_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dev-dependencies]
+proptest = "1"

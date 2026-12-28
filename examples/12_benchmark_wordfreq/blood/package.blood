@@ -1,0 +1,5 @@
+Package {
+    name: "wordfreq"
+    version: "0.1.0"
+    entry: "wordfreq.main"
+}

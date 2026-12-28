@@ -1,0 +1,62 @@
+namespace errors_and_fails
+
+@derive(Eq, Show)
+pub struct EmptyInput {}
+
+@derive(Eq, Show)
+pub struct OutOfRange {
+    pub value: i64,
+    pub min: i64,
+    pub max: i64,
+}
+
+/// Multiple distinct error types compose directly in `fails { ... }`
+/// without wrapping them into a boilerplate unified enum or `From` impls!
+pub fn parse_port(raw: str) -> u16 fails { EmptyInput, std.Malformed, std.Overflow, OutOfRange } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        fail EmptyInput {}
+    }
+    let n = std.num.parse_i64(trimmed)?
+    if n < 1 || n > 65535 {
+        fail OutOfRange { value: n, min: 1, max: 65535 }
+    }
+    n.to_u16()
+}
+
+/// `??` provides an inline fallback for any failure (or Option.None).
+pub fn port_or_default(raw: str, fallback: u16) -> u16 {
+    parse_port(raw) ?? fallback
+}
+
+/// `try { ... } catch { ... }` handles each error type exhaustively.
+pub fn describe_port(raw: str) -> str {
+    try {
+        let p = parse_port(raw)?
+        "port=$p"
+    } catch {
+        EmptyInput {} => "empty",
+        OutOfRange { value, .. } => "out_of_range:$value",
+        std.Malformed { .. } | std.Overflow { .. } => "invalid_number",
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${describe_port("8080")}\n")?
+}
+
+test "valid port" {
+    assert parse_port(" 8080 ")? == 8080
+}
+
+test "typed failure matching" {
+    assert describe_port("   ") == "empty"
+    assert describe_port("abc") == "invalid_number"
+    assert describe_port("70000") == "out_of_range:70000"
+    assert describe_port("8080") == "port=8080"
+}
+
+test "fallback operator ??" {
+    assert port_or_default("bad", 3000) == 3000
+    assert port_or_default("443", 3000) == 443
+}

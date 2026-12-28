@@ -1,0 +1,119 @@
+namespace concurrency
+
+@derive(Copy, Eq, Show)
+pub struct Range {
+    pub start: u64,
+    pub end: u64,
+}
+
+fn is_prime(n: u64) -> bool {
+    if n < 2 {
+        return false
+    }
+    let d: u64 = 2
+    while d * d <= n {
+        if n % d == 0 {
+            return false
+        }
+        d = d + 1
+    }
+    true
+}
+
+fn count_range(r: Range) -> u64 {
+    let local: u64 = 0
+    let n = r.start
+    while n < r.end {
+        if is_prime(n) {
+            local = local + 1
+        }
+        n = n + 1
+    }
+    local
+}
+
+/// Parallel data processing with `std.tasks.par_map` (work split across PoolTasks).
+pub fn count_primes_parallel(ranges: [Range]) -> u64 needs { std.tasks.Tasks } {
+    let counts = std.tasks.par_map<Range, u64>(ranges, { r => count_range(r) })
+    let total: u64 = 0
+    for c in counts {
+        total = total + c
+    }
+    total
+}
+
+/// Structured concurrency with `scope`, `fork`, `all`, and borrowed `Atomic<u64>`.
+pub fn count_primes_scoped(a: Range, b: Range) -> u64 needs { std.tasks.Tasks } {
+    let total = std.sync.Atomic.new<u64>(0)
+    scope {
+        let t1 = fork {
+            let _ = total.fetch_add(count_range(a), std.sync.Ordering.Relaxed)
+        }
+        let t2 = fork {
+            let _ = total.fetch_add(count_range(b), std.sync.Ordering.Relaxed)
+        }
+        std.tasks.Task.join_ok(move t1)
+        std.tasks.Task.join_ok(move t2)
+    }
+    std.sync.Atomic.into_inner(move total)
+}
+
+/// Linear MPMC `std.sync.Channel<u64>` with explicit `Sink.release` and `Channel.release`.
+pub fn channel_sum(values: [u64]) -> u64 needs { std.tasks.Tasks } {
+    let ch = std.sync.Channel.new<u64>(16)
+    let sum: u64 = 0
+    scope {
+        let producer = fork {
+            let tx = ch.sink()
+            for v in values {
+                let _ = tx.send(v * 2)
+            }
+            std.sync.Sink.release(move tx)
+        }
+        loop () {
+            let item = try { ch.recv()? } catch { std.sync.ChannelClosed {} => break }
+            sum = sum + item
+            continue()
+        }
+        std.tasks.Task.join_ok(move producer)
+    }
+    std.sync.Channel.release(move ch)
+    sum
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let ranges: Vec<Range> = [Range { start: 2, end: 500 }, Range { start: 500, end: 1000 }]
+        let p = count_primes_parallel(ranges)
+        let s = channel_sum([1u64, 2, 3, 4, 5])
+        std.sys.Stdio.write_out("primes in 2..1000 = $p\nchannel_sum = $s\n")?
+    }
+}
+
+test "parallel par_map prime count" {
+    provide { std.tasks.PoolTasks } {
+        let ranges: Vec<Range> = [
+            Range { start: 2, end: 250 },
+            Range { start: 250, end: 500 },
+            Range { start: 500, end: 750 },
+            Range { start: 750, end: 1000 },
+        ]
+        assert count_primes_parallel(ranges) == 168
+    }
+}
+
+test "scoped fork and atomic accumulation" {
+    provide { std.tasks.PoolTasks } {
+        let total = count_primes_scoped(
+            Range { start: 2, end: 500 },
+            Range { start: 500, end: 1000 },
+        )
+        assert total == 168
+    }
+}
+
+test "linear channel producer consumer" {
+    provide { std.tasks.PoolTasks } {
+        assert channel_sum([10u64, 20, 30, 40]) == 200
+    }
+}

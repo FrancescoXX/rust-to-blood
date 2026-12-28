@@ -1,0 +1,5 @@
+Package {
+    name: "json_and_serialization"
+    version: "0.1.0"
+    entry: "json_and_serialization.main"
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "basics_and_structs"
+    version: "0.1.0"
+    entry: "basics_and_structs.main"
+}

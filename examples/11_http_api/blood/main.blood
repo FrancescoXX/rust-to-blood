@@ -1,0 +1,80 @@
+namespace http_api
+
+@derive(Eq, Show, std.Json)
+pub struct Note {
+    pub id: u64,
+    pub text: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DraftNote {
+    pub text: str,
+}
+
+/// `@derive(http.Api)` generates BOTH:
+///   1. `Notes.Http.App` (an `http.App` server router + JSON codecs + error -> status mapping)
+///   2. `Notes.Http.Client` (a typed HTTP client for the exact same routes!)
+@derive(http.Api)
+pub service Notes {
+    @http.get(path: "/notes")
+    fn list() -> Vec<Note>
+
+    @http.get(path: "/notes/{id}")
+    fn get(id: u64) -> Note fails { std.NotFound }
+
+    @http.post(path: "/notes", status: 201)
+    @http.body(note)
+    fn add(note: DraftNote) -> Note
+}
+
+pub layer Notes.Memory: Notes {
+    let notes: std.sync.Shared<std.sync.Mutex<Vec<Note>>> = std.sync.Shared.new_mutex<Vec<Note>>([])
+
+    fn list() -> Vec<Note> {
+        std.sync.Shared.with_mutex(notes, { ns => ns.clone() })
+    }
+
+    fn get(id: u64) -> Note fails { std.NotFound } {
+        let found = std.sync.Shared.with_mutex(notes, { ns =>
+            let res: Option<Note> = .None
+            for n in ns {
+                if n.id == id {
+                    res = .Some(n.clone())
+                    break
+                }
+            }
+            res
+        })
+        found ?? fail std.NotFound {}
+    }
+
+    fn add(note: DraftNote) -> Note {
+        std.sync.Shared.with_mutex(notes, { mut ns =>
+            let made = Note { id: ns.len() + 1, text: note.text.clone() }
+            ns.push(made.clone())
+            made
+        })
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, Notes.Memory, Notes.Http.App } {
+        std.sys.Stdio.eprintln("http://127.0.0.1:8080/notes")
+        http.serve(8080)?
+    }
+}
+
+/// Zero-socket integration test using the derived typed client over `http.Call.Loopback`!
+test "derived Notes.Http.App and Notes.Http.Client round-trip over loopback" {
+    provide { Notes.Memory, Notes.Http.App, http.Call.Loopback } {
+        let api = Notes.Http.Client { base: "http://local" }
+        let made = api.add(DraftNote { text: "milk" })?
+        assert made == Note { id: 1, text: "milk" }
+        assert api.get(made.id)? == made
+        assert api.list()?.len() == 1
+
+        // Typed `std.NotFound` automatically maps to HTTP 404 on the wire:
+        let raw_404 = http.call(.Get, "/notes/999")
+        assert raw_404.status == 404
+    }
+}
